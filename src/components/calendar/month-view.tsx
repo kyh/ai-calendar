@@ -1,5 +1,6 @@
 "use client";
 
+import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { format, isSameDay, isSameMonth, isToday, parseISO } from "date-fns";
 
 import { eventColorClass } from "@/components/calendar/event-styles";
@@ -27,7 +28,10 @@ export const MonthView = ({ events, focusDate, onDayClick, onEventClick }: Month
           </div>
         ))}
       </div>
-      <div className="grid flex-1 grid-cols-7" style={{ gridAutoRows: "minmax(0, 1fr)" }}>
+      <div
+        className="grid min-h-[34rem] flex-1 grid-cols-7"
+        style={{ gridAutoRows: "minmax(0, 1fr)" }}
+      >
         {days.map((day) => {
           const dayEvents = eventsOnDay(events, day).toSorted((a, b) => {
             if (a.allDay !== b.allDay) {
@@ -39,25 +43,21 @@ export const MonthView = ({ events, focusDate, onDayClick, onEventClick }: Month
           return (
             <div
               key={day.toISOString()}
-              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the cell holds event-chip buttons; a real button cannot nest them
-              role="button"
-              tabIndex={0}
-              aria-label={`Create event on ${format(day, "MMMM d, yyyy")}`}
-              onClick={() => onDayClick(day)}
-              onKeyDown={(keyEvent) => {
-                if (keyEvent.key === "Enter") {
-                  onDayClick(day);
-                }
-              }}
               className={cn(
-                "flex min-h-24 cursor-pointer flex-col gap-1 overflow-hidden border-r border-b p-1 text-left transition-colors last:border-r-0 hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                "relative flex min-h-0 min-w-0 flex-col gap-0.5 overflow-y-auto border-r border-b p-1 text-left transition-colors last:border-r-0 hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
                 !isSameMonth(day, focusDate) && "bg-muted/30",
               )}
             >
+              <button
+                type="button"
+                className="absolute inset-0 rounded focus-visible:outline-2 focus-visible:-outline-offset-2"
+                aria-label={`Create event on ${format(day, "MMMM d, yyyy")}`}
+                onClick={() => onDayClick(day)}
+              />
               <span
                 className={cn(
-                  "flex size-6 items-center justify-center rounded-full text-xs",
-                  isToday(day) && "bg-primary font-semibold text-primary-foreground",
+                  "pointer-events-none relative flex size-6 shrink-0 items-center justify-center rounded-full text-xs",
+                  isToday(day) && "bg-[var(--agent-ink)] font-semibold text-primary-foreground",
                   !isToday(day) && !isSameMonth(day, focusDate) && "text-muted-foreground",
                 )}
               >
@@ -67,23 +67,43 @@ export const MonthView = ({ events, focusDate, onDayClick, onEventClick }: Month
                 <button
                   key={event.id}
                   type="button"
-                  onClick={(clickEvent) => {
-                    clickEvent.stopPropagation();
-                    onEventClick(event);
-                  }}
+                  title={event.title}
+                  onClick={() => onEventClick(event)}
                   className={cn(
-                    "w-full truncate rounded-sm border-l-2 px-1.5 py-0.5 text-left text-xs transition-colors",
+                    "relative w-full shrink-0 truncate rounded-md border-l-2 px-1.5 py-0.5 text-left text-xs transition-colors",
                     eventColorClass(event.color),
                   )}
                 >
                   {!event.allDay && isSameDay(parseISO(event.start), day) && (
-                    <span className="mr-1 opacity-70">{formatEventTime(event.start)}</span>
+                    <span className="mr-1 opacity-70 max-md:hidden">
+                      {formatEventTime(event.start)}
+                    </span>
                   )}
                   {event.title}
                 </button>
               ))}
               {overflow > 0 && (
-                <span className="px-1.5 text-xs text-muted-foreground">+{overflow} more</span>
+                <Popover>
+                  <PopoverTrigger className="relative shrink-0 rounded px-1 text-left text-xs text-muted-foreground hover:bg-muted">
+                    +{overflow} more
+                  </PopoverTrigger>
+                  <PopoverContent className="max-h-72 overflow-auto">
+                    <strong className="text-sm">{format(day, "EEEE, MMM d")}</strong>
+                    {dayEvents.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={cn(
+                          "block w-full rounded-lg px-2 py-1 text-left text-xs",
+                          eventColorClass(item.color),
+                        )}
+                        onClick={() => onEventClick(item)}
+                      >
+                        {item.allDay ? "All day" : formatEventTime(item.start)} · {item.title}
+                      </button>
+                    ))}
+                  </PopoverContent>
+                </Popover>
               )}
             </div>
           );

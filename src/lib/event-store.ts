@@ -9,6 +9,7 @@ import type { CalendarEvent, CalendarEventInput, CalendarEventPatch } from "@/li
 import { seedEvents } from "@/lib/seed-events";
 
 interface EventStoreState {
+  target: string | null;
   events: CalendarEvent[];
   hasHydrated: boolean;
   /** Whether the one-time seed has run — prevents seeds resurrecting after a full clear. */
@@ -54,10 +55,12 @@ export const useEventStore = create<EventStoreState>()(
         }
         set((state) => ({
           events: state.events.filter((event) => event.id !== id),
+          target: state.target === id ? null : state.target,
         }));
         return true;
       },
       events: [],
+      target: null,
       hasHydrated: false,
       seed: () =>
         set((state) => ({

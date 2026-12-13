@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeftIcon, ChevronRightIcon, MessageSquareIcon } from "lucide-react";
+import { CalendarDays, ChevronLeftIcon, ChevronRightIcon, MessageSquareIcon } from "lucide-react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -31,8 +31,11 @@ export const CalendarHeader = ({
   onToday,
   onToggleChat,
 }: CalendarHeaderProps) => (
-  <header className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
-    <h1 className="mr-2 text-sm font-semibold tracking-tight">AI Calendar</h1>
+  <header className="flex flex-wrap shrink-0 items-center gap-2 border-b px-3 py-2">
+    <h1 className="mr-2 flex items-center gap-2 text-sm font-semibold tracking-tight">
+      <CalendarDays className="size-5 text-[var(--agent-ink)]" />
+      Calendar
+    </h1>
     <Button variant="outline" size="sm" onClick={onToday}>
       Today
     </Button>
@@ -42,7 +45,7 @@ export const CalendarHeader = ({
     <Button variant="ghost" size="icon-sm" aria-label="Next" onClick={onNext}>
       <ChevronRightIcon />
     </Button>
-    <span className="ml-1 text-sm font-medium">
+    <span className="ml-1 text-base font-semibold tracking-tight max-sm:order-last max-sm:w-full">
       {focusDate === null ? null : formatRangeLabel(focusDate, view)}
     </span>
     <div className="ml-auto flex items-center gap-2">
@@ -68,7 +71,6 @@ export const CalendarHeader = ({
         variant={chatOpen ? "secondary" : "ghost"}
         size="icon-sm"
         aria-label="Toggle assistant"
-        className="hidden md:inline-flex"
         onClick={onToggleChat}
       >
         <MessageSquareIcon />

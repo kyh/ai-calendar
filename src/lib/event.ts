@@ -13,9 +13,11 @@ export const eventColorSchema = z.enum(eventColors);
 
 export type EventColor = z.infer<typeof eventColorSchema>;
 
-const isoDateTime = z.string().refine((value) => !Number.isNaN(Date.parse(value)), {
-  message: "must be an ISO 8601 datetime string",
-});
+const isoDateTime = z.iso
+  .datetime({ local: true, offset: true })
+  .refine((value) => !Number.isNaN(Date.parse(value)), {
+    message: "must be an ISO 8601 datetime string",
+  });
 
 export const calendarEventSchema = z.object({
   allDay: z.boolean(),
@@ -26,7 +28,7 @@ export const calendarEventSchema = z.object({
   id: z.string().min(1),
   /** ISO 8601 datetime, e.g. "2026-07-07T12:00:00" (local time). */
   start: isoDateTime,
-  title: z.string().min(1),
+  title: z.string().trim().min(1),
 });
 
 export type CalendarEvent = z.infer<typeof calendarEventSchema>;

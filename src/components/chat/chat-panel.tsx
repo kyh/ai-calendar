@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import type { MessageStreamEvent } from "eve/client";
+import { useEffect, useRef, useMemo, useState } from "react";
+
 import type { EveMessage, EveMessagePart } from "eve/react";
 import { useEveAgent } from "eve/react";
 import {
@@ -13,19 +13,22 @@ import {
   SendIcon,
   SparklesIcon,
 } from "lucide-react";
+import { useTheme } from "next-themes";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
 import { ApiKeyDialog, GATEWAY_API_KEY_STORAGE_KEY } from "@/components/chat/api-key-dialog";
+import { InlineActions } from "@/components/inline-actions";
+import { calendarTurn } from "@/lib/calendar-actions";
+import type { CalendarControls } from "@/lib/calendar-actions";
+import type { CalendarEvent } from "@/lib/event";
+import { createToolStream } from "@/lib/tool-stream";
+import { resolveAuthHeaders, isAuthError } from "./gateway";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { useLocalStorage } from "@/hooks/use-local-storage";
-import {
-  createEventPayloadSchema,
-  deleteEventPayloadSchema,
-  updateEventPayloadSchema,
-} from "@/lib/assistant-schemas";
 import { buildCalendarContext } from "@/lib/calendar-context";
 import { useEventStore } from "@/lib/event-store";
 import { cn } from "cn";
@@ -36,97 +39,12 @@ const examplePrompts = [
   "What does next week look like?",
 ];
 
-/**
- * BYO-key transport: the stored gateway key rides as a bearer header on
- * every eve request (the channel verifier hands it to the dynamic model
- * resolver). Read from localStorage on every request — eve captures this
- * resolver once at store creation, so React state would go stale.
- */
-const resolveAuthHeaders = (): Readonly<Record<string, string>> => {
-  if (typeof window === "undefined") {
-    return {};
-  }
-  const key = window.localStorage.getItem(GATEWAY_API_KEY_STORAGE_KEY);
-  return key !== null && key.length > 0 ? { authorization: `Bearer ${key}` } : {};
-};
-
 // -----------------------------------------------------------------------------
-// Tool results -> store mutations
-//
-// eve streams every tool result as an `action.result` event whose
-// `data.result` is `{ kind: "tool-result", toolName, output, isError? }`,
-// where `output` is the tool's full `execute` return value. Each payload is
-// zod-parsed against the shared schemas before touching the store.
+// Message rendering — eve's default reducer projects `agent.messages` in the
+// AI SDK UIMessage convention: text parts plus `tool` parts.
 // -----------------------------------------------------------------------------
 
-const applyToolResult = (event: MessageStreamEvent): void => {
-  if (event.type !== "action.result") {
-    return;
-  }
-  const { status, result } = event.data;
-  if (status !== "completed" || result.kind !== "tool-result" || result.isError === true) {
-    return;
-  }
-
-  const store = useEventStore.getState();
-  switch (result.toolName) {
-    case "create_event": {
-      const payload = createEventPayloadSchema.safeParse(result.output);
-      if (!payload.success) {
-        return;
-      }
-      store.upsertEvent(payload.data.event);
-      toast.success(`Created "${payload.data.event.title}"`);
-      break;
-    }
-    case "update_event": {
-      const payload = updateEventPayloadSchema.safeParse(result.output);
-      if (!payload.success) {
-        return;
-      }
-      const { id, patch } = payload.data;
-      const existing = store.events.find((e) => e.id === id);
-      if (!existing) {
-        toast.error("The assistant tried to update an event that no longer exists");
-        return;
-      }
-      store.updateEvent(id, patch);
-      toast.success(`Updated "${patch.title ?? existing.title}"`);
-      break;
-    }
-    case "delete_event": {
-      const payload = deleteEventPayloadSchema.safeParse(result.output);
-      if (!payload.success) {
-        return;
-      }
-      const existing = store.events.find((e) => e.id === payload.data.id);
-      if (!existing) {
-        return;
-      }
-      store.deleteEvent(existing.id);
-      toast.success(`Deleted "${existing.title}"`);
-      break;
-    }
-    default: {
-      break;
-    }
-  }
-};
-
-/**
- * Auth-shaped failures: a 401 from the channel (keyless in prod), a
- * rejected gateway key at the model call, or a missing server key in dev.
- * All of them route back to the key dialog.
- */
-const isAuthError = (error: Error): boolean =>
-  /unauthorized|forbidden|authentication|api.?key|credential|401|403/iu.test(error.message);
-
-// -----------------------------------------------------------------------------
-// Message rendering — eve's default reducer projects `data.messages` in the
-// AI SDK UIMessage convention: text parts plus `dynamic-tool` parts.
-// -----------------------------------------------------------------------------
-
-type DynamicToolPart = Extract<EveMessagePart, { type: "dynamic-tool" }>;
+type DynamicToolPart = Extract<EveMessagePart, { type: "tool" }>;
 
 const calendarToolNameSchema = z.enum(["create_event", "update_event", "delete_event"]);
 
@@ -134,7 +52,11 @@ type CalendarToolName = z.infer<typeof calendarToolNameSchema>;
 
 const TOOL_META = {
   create_event: { active: "Creating event", done: "Created event", icon: CalendarPlusIcon },
-  delete_event: { active: "Deleting event", done: "Deleted event", icon: CalendarMinusIcon },
+  delete_event: {
+    active: "Preparing deletion",
+    done: "Deletion requested",
+    icon: CalendarMinusIcon,
+  },
   update_event: { active: "Updating event", done: "Updated event", icon: CalendarCheckIcon },
 } satisfies Record<
   CalendarToolName,
@@ -150,14 +72,14 @@ const toolInputPreviewSchema = z.object({
 const ToolChip = ({ part }: { part: DynamicToolPart }) => {
   const events = useEventStore((state) => state.events);
 
-  const toolName = calendarToolNameSchema.safeParse(part.toolName);
+  const toolName = calendarToolNameSchema.safeParse(part.name);
   if (!toolName.success) {
     return null;
   }
   const meta = TOOL_META[toolName.data];
 
-  const done = part.state === "output-available";
-  const failed = part.state === "output-error" || part.state === "output-denied";
+  const done = part.state === "completed";
+  const failed = part.state === "failed" || part.state === "rejected";
   let label = `${meta.active}…`;
   if (done) {
     label = meta.done;
@@ -167,7 +89,7 @@ const ToolChip = ({ part }: { part: DynamicToolPart }) => {
   const Icon = failed ? CircleAlertIcon : meta.icon;
 
   let detail = "";
-  if (part.state === "input-available" || part.state === "output-available") {
+  if (part.state === "running" || part.state === "completed") {
     const input = toolInputPreviewSchema.safeParse(part.input);
     if (input.success) {
       detail =
@@ -205,7 +127,7 @@ const ChatMessage = ({ message }: { message: EveMessage }) => (
           </div>
         );
       }
-      if (part.type === "dynamic-tool") {
+      if (part.type === "tool") {
         return <ToolChip key={key} part={part} />;
       }
       return null;
@@ -213,12 +135,70 @@ const ChatMessage = ({ message }: { message: EveMessage }) => (
   </div>
 );
 
-export const ChatPanel = () => {
+const DeletionReview = ({
+  item,
+  count,
+  onResolve,
+}: {
+  item: CalendarEvent;
+  count: number;
+  onResolve: () => void;
+}) => {
+  const confirm = () => {
+    const store = useEventStore.getState();
+    if (store.events.includes(item)) {
+      store.deleteEvent(item.id);
+    } else {
+      toast.error("The event changed. Review it again.");
+    }
+    onResolve();
+  };
+  return (
+    <div className="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-rose-500/20 bg-rose-500/5 px-3 py-2">
+      <CalendarMinusIcon className="size-4 text-rose-500" />
+      <div className="min-w-0 flex-1 text-xs">
+        <div className="truncate font-semibold">Delete “{item.title}”?</div>
+        <span className="text-muted-foreground">
+          {item.start.replace("T", " ").slice(0, 16)}
+          {count > 1 && ` · ${count} pending`}
+        </span>
+      </div>
+      <Button variant="outline" size="sm" onClick={onResolve}>
+        Keep
+      </Button>
+      <Button variant="destructive" size="sm" onClick={confirm}>
+        Delete
+      </Button>
+    </div>
+  );
+};
+
+export const ChatPanel = ({
+  surface,
+  view,
+  focusDate,
+  controls,
+}: {
+  surface: HTMLDivElement | null;
+  view: "month" | "week";
+  focusDate: Date | null;
+  controls: Omit<CalendarControls, "theme" | "select">;
+}) => {
   const [apiKey, , removeApiKey] = useLocalStorage(GATEWAY_API_KEY_STORAGE_KEY, "");
   const [showApiKeyDialog, setShowApiKeyDialog] = useState(false);
+  const target = useEventStore((state) => state.target);
+  const targetTitle = useEventStore(
+    (state) => state.events.find((event) => event.id === target)?.title,
+  );
+  const viewLabel = view === "week" ? "Week" : "Month";
+  const { setTheme } = useTheme();
+  const turn = useRef<ReturnType<typeof calendarTurn> | null>(null);
+  const [reviews, setReviews] = useState<CalendarEvent[]>([]);
+  const [instruction, setInstruction] = useState("");
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const stream = useMemo(() => createToolStream(), []);
   const agent = useEveAgent({
     headers: resolveAuthHeaders,
     onError: (error) => {
@@ -230,12 +210,47 @@ export const ChatPanel = () => {
         toast.error(error.message || "Something went wrong");
       }
     },
-    onEvent: applyToolResult,
+    onEvent: (event) =>
+      stream(event, (action) =>
+        turn.current?.(action, {
+          ...controls,
+          theme: setTheme,
+          select: (id) => useEventStore.setState({ target: id }),
+          getEvents: () => useEventStore.getState().events,
+          save: (next) => {
+            const store = useEventStore.getState();
+            const prior = store.events.find((item) => item.id === next.id);
+            store.upsertEvent(next);
+            toast.success(next.title, {
+              description: prior ? "Updated event" : "Created event",
+              action: {
+                label: "Undo",
+                onClick: () => {
+                  if (!useEventStore.getState().events.includes(next)) {
+                    toast.error("This event has changed since the edit.");
+                    return;
+                  }
+                  if (prior) {
+                    store.upsertEvent(prior);
+                  } else {
+                    store.deleteEvent(next.id);
+                  }
+                },
+              },
+            });
+          },
+          reviewDelete: (item) =>
+            setReviews((queue) =>
+              queue.some((existing) => existing.id === item.id) ? queue : [...queue, item],
+            ),
+          error: (message) => toast.error(message),
+        }),
+      ),
   });
-  const { data, status, error } = agent;
+  const { status, error } = agent;
 
-  const isLoading = status === "submitted" || status === "streaming";
-  const showKeyNotice = status === "error" && error !== undefined && isAuthError(error);
+  const isLoading = status !== "idle";
+  const showKeyNotice = error !== undefined && isAuthError(error);
 
   // Pin to the bottom off the DOM rather than off message state: streaming
   // appends text into an existing node, and the "Thinking…" row and tool chips
@@ -256,24 +271,82 @@ export const ChatPanel = () => {
 
   const send = async (message: string) => {
     const trimmed = message.trim();
-    if (trimmed.length === 0 || isLoading) {
-      return;
+    if (!trimmed || isLoading) {
+      return false;
     }
     if (needsKey) {
       setShowApiKeyDialog(true);
-      return;
+      return false;
     }
-    const clientContext = buildCalendarContext(useEventStore.getState().events);
-    setInput("");
+    const clientContext = buildCalendarContext(
+      useEventStore.getState().events,
+      focusDate ?? new Date(),
+      view,
+      target,
+    );
+    turn.current = calendarTurn(clientContext.events);
     try {
       await agent.send(trimmed, { clientContext });
+      setInput("");
+      return true;
     } catch {
-      // failures surface via status/error/onError
+      return false;
     }
   };
-
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {surface &&
+        createPortal(
+          <>
+            {" "}
+            <InlineActions
+              label={targetTitle ?? viewLabel}
+              prompts={
+                target
+                  ? [
+                      [
+                        "Find a gap",
+                        "Reschedule the target event to the nearest free weekday slot during work hours.",
+                      ],
+                      [
+                        "Add agenda",
+                        "Write a concise agenda into the target event description, keeping existing details.",
+                      ],
+                    ]
+                  : [
+                      [
+                        "Find time",
+                        "Suggest three free 45-minute workday slots in the visible period. Check for overlaps.",
+                      ],
+                      [
+                        "Block focus",
+                        "Schedule a free 90-minute focus block on the next available weekday during work hours.",
+                      ],
+                      [
+                        "Check conflicts",
+                        "List overlapping events in the visible period and suggest fixes.",
+                      ],
+                    ]
+              }
+              placeholder="Schedule or move an event…"
+              busy={isLoading}
+              last={agent.messages.at(-1)}
+              onRun={send}
+              draft={instruction}
+              onDraftChange={setInstruction}
+              onCancel={() => agent.cancel()}
+              onClearScope={target ? () => useEventStore.setState({ target: null }) : undefined}
+            />
+            {reviews[0] && (
+              <DeletionReview
+                item={reviews[0]}
+                count={reviews.length}
+                onResolve={() => setReviews((queue) => queue.slice(1))}
+              />
+            )}
+          </>,
+          surface,
+        )}
       <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
         <SparklesIcon className="size-4 text-muted-foreground" />
         <span className="text-sm font-medium">Assistant</span>
@@ -290,7 +363,7 @@ export const ChatPanel = () => {
         </div>
       </div>
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-3">
-        {data.messages.length === 0 ? (
+        {agent.messages.length === 0 ? (
           <div className="flex flex-col gap-2">
             <p className="text-sm text-muted-foreground">
               Manage your schedule in natural language. Try:
@@ -308,10 +381,10 @@ export const ChatPanel = () => {
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            {data.messages.map((message) => (
+            {agent.messages.map((message) => (
               <ChatMessage key={message.id} message={message} />
             ))}
-            {status === "submitted" && (
+            {status === "busy" && (
               <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Spinner className="size-3.5" />
                 Thinking…

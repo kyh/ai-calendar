@@ -26,5 +26,7 @@ export default defineConfig({
   rules: {
     // Sequential awaits in loops are deliberate here (ordered tool calls, rate-limited reads).
     "no-await-in-loop": "off",
+    // Ultracite 8's spacing visitor crashes on mapped types. Leave spacing to oxfmt.
+    "anti-slop/require-readable-spacing": "off",
   },
 });
