@@ -10,39 +10,28 @@ import {
   CalendarPlusIcon,
   CircleAlertIcon,
   KeyIcon,
-  SendIcon,
+  ArrowUpIcon,
+  XIcon,
   SparklesIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
-import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { z } from "zod";
 
 import { ApiKeyDialog, GATEWAY_API_KEY_STORAGE_KEY } from "@/components/chat/api-key-dialog";
-import { InlineActions } from "@/components/inline-actions";
 import { calendarTurn } from "@/lib/calendar-actions";
 import type { CalendarControls } from "@/lib/calendar-actions";
 import type { CalendarEvent } from "@/lib/event";
 import { createToolStream } from "@/lib/tool-stream";
 import { resolveAuthHeaders, isAuthError } from "./gateway";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import Image from "next/image";
+import { Textarea } from "@/components/ui/textarea";
 import { Spinner } from "@/components/ui/spinner";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { buildCalendarContext } from "@/lib/calendar-context";
 import { useEventStore } from "@/lib/event-store";
 import { cn } from "cn";
-
-const examplePrompts = [
-  "Lunch with Sam tomorrow at noon",
-  "Move my 3pm to Thursday",
-  "What does next week look like?",
-];
-
-// -----------------------------------------------------------------------------
-// Message rendering — eve's default reducer projects `agent.messages` in the
-// AI SDK UIMessage convention: text parts plus `tool` parts.
-// -----------------------------------------------------------------------------
 
 type DynamicToolPart = Extract<EveMessagePart, { type: "tool" }>;
 
@@ -174,12 +163,14 @@ const DeletionReview = ({
 };
 
 export const ChatPanel = ({
-  surface,
+  open,
+  onOpenChange,
   view,
   focusDate,
   controls,
 }: {
-  surface: HTMLDivElement | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   view: "month" | "week";
   focusDate: Date | null;
   controls: Omit<CalendarControls, "theme" | "select">;
@@ -194,7 +185,7 @@ export const ChatPanel = ({
   const { setTheme } = useTheme();
   const turn = useRef<ReturnType<typeof calendarTurn> | null>(null);
   const [reviews, setReviews] = useState<CalendarEvent[]>([]);
-  const [instruction, setInstruction] = useState("");
+  const [width, setWidth] = useState(360);
   const [input, setInput] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
 
@@ -293,147 +284,185 @@ export const ChatPanel = ({
       return false;
     }
   };
+  const actions = target
+    ? [
+        [
+          "Find a gap",
+          "Reschedule the target event to the nearest free weekday slot during work hours.",
+        ],
+        [
+          "Add agenda",
+          "Write a concise agenda into the target event description, keeping existing details.",
+        ],
+      ]
+    : [
+        [
+          "Find time",
+          "Suggest three free 45-minute workday slots in the visible period. Check for overlaps.",
+        ],
+        [
+          "Block focus",
+          "Schedule a free 90-minute focus block on the next available weekday during work hours.",
+        ],
+        ["Check conflicts", "List overlapping events in the visible period and suggest fixes."],
+      ];
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      {surface &&
-        createPortal(
-          <>
-            {" "}
-            <InlineActions
-              label={targetTitle ?? viewLabel}
-              prompts={
-                target
-                  ? [
-                      [
-                        "Find a gap",
-                        "Reschedule the target event to the nearest free weekday slot during work hours.",
-                      ],
-                      [
-                        "Add agenda",
-                        "Write a concise agenda into the target event description, keeping existing details.",
-                      ],
-                    ]
-                  : [
-                      [
-                        "Find time",
-                        "Suggest three free 45-minute workday slots in the visible period. Check for overlaps.",
-                      ],
-                      [
-                        "Block focus",
-                        "Schedule a free 90-minute focus block on the next available weekday during work hours.",
-                      ],
-                      [
-                        "Check conflicts",
-                        "List overlapping events in the visible period and suggest fixes.",
-                      ],
-                    ]
-              }
-              placeholder="Schedule or move an event…"
-              busy={isLoading}
-              last={agent.messages.at(-1)}
-              onRun={send}
-              draft={instruction}
-              onDraftChange={setInstruction}
-              onCancel={() => agent.cancel()}
-              onClearScope={target ? () => useEventStore.setState({ target: null }) : undefined}
-            />
-            {reviews[0] && (
-              <DeletionReview
-                item={reviews[0]}
-                count={reviews.length}
-                onResolve={() => setReviews((queue) => queue.slice(1))}
-              />
-            )}
-          </>,
-          surface,
-        )}
-      <div className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
-        <SparklesIcon className="size-4 text-muted-foreground" />
-        <span className="text-sm font-medium">Assistant</span>
-        <div className="ml-auto flex items-center gap-1">
-          {isLoading && <Spinner className="size-4" />}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Set API key"
-            onClick={() => setShowApiKeyDialog(true)}
-          >
-            <KeyIcon />
-          </Button>
-        </div>
-      </div>
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto p-3">
-        {agent.messages.length === 0 ? (
-          <div className="flex flex-col gap-2">
-            <p className="text-sm text-muted-foreground">
-              Manage your schedule in natural language. Try:
-            </p>
-            {examplePrompts.map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                onClick={() => send(prompt)}
-                className="rounded-md border px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted"
-              >
-                {prompt}
-              </button>
-            ))}
+    <aside
+      aria-label="AI assistant"
+      hidden={!open}
+      style={{ width }}
+      className="relative z-20 flex min-h-0 max-w-[48vw] shrink-0 flex-col border-l bg-background max-md:fixed max-md:inset-0 max-md:w-full! max-md:max-w-none hidden:hidden"
+    >
+      <button
+        type="button"
+        aria-label="Resize assistant"
+        title="Drag or use arrow keys to resize"
+        className="absolute inset-y-0 -left-1 z-10 hidden w-2 cursor-col-resize touch-none hover:bg-ring/20 focus-visible:bg-ring/30 md:block"
+        onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+        onPointerMove={(event) => {
+          if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+            setWidth(
+              Math.max(300, Math.min(window.innerWidth * 0.48, window.innerWidth - event.clientX)),
+            );
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+            event.preventDefault();
+            setWidth(
+              Math.max(
+                300,
+                Math.min(window.innerWidth * 0.48, width + (event.key === "ArrowLeft" ? 24 : -24)),
+              ),
+            );
+          }
+        }}
+      />
+      <div id="assistant-history" className="flex min-h-0 flex-1 flex-col">
+        <div className="flex items-center gap-2 border-b px-3 py-2">
+          <SparklesIcon className="size-4 text-muted-foreground" />
+          <h2 className="text-sm font-medium">{targetTitle ?? viewLabel}</h2>
+          {target && (
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => useEventStore.setState({ target: null })}
+            >
+              Clear target
+            </Button>
+          )}
+          {isLoading && (
+            <Button size="xs" onClick={() => agent.cancel()}>
+              Stop
+            </Button>
+          )}
+          <div className="ml-auto flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Close assistant"
+              onClick={() => onOpenChange(false)}
+            >
+              <XIcon />
+            </Button>
           </div>
-        ) : (
-          <div className="flex flex-col gap-3">
+        </div>
+        {reviews[0] && (
+          <DeletionReview
+            item={reviews[0]}
+            count={reviews.length}
+            onResolve={() => setReviews((queue) => queue.slice(1))}
+          />
+        )}
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="flex flex-col gap-3 p-4 wrap-anywhere">
+            {agent.messages.length === 0 && (
+              <div className="flex flex-col items-center gap-5 py-5">
+                <Image
+                  src="/logo-3d.webp"
+                  width={80}
+                  height={80}
+                  alt=""
+                  unoptimized
+                  className="drop-shadow-md"
+                />
+                <div className="flex w-full flex-col gap-2">
+                  {actions.map(([label, prompt]) => (
+                    <Button
+                      key={label}
+                      variant="outline"
+                      size="sm"
+                      className="h-auto max-w-full justify-start whitespace-normal py-2.5 text-left text-sm font-normal"
+                      onClick={() => send(prompt)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            )}
             {agent.messages.map((message) => (
               <ChatMessage key={message.id} message={message} />
             ))}
-            {status === "busy" && (
-              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Spinner className="size-3.5" />
-                Thinking…
-              </div>
-            )}
+            {status === "busy" && <p className="text-xs text-muted-foreground">Thinking…</p>}
             {showKeyNotice && (
-              <div className="rounded-md border bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-                The assistant needs a Vercel AI Gateway key —{" "}
+              <p className="text-xs text-muted-foreground">
+                The assistant needs a Vercel AI Gateway key.{" "}
                 <button
                   type="button"
                   className="underline"
                   onClick={() => setShowApiKeyDialog(true)}
                 >
-                  add yours
-                </button>{" "}
-                or set <code className="font-mono">AI_GATEWAY_API_KEY</code> on the server.
-              </div>
+                  Set API key
+                </button>
+              </p>
             )}
           </div>
-        )}
+        </div>
       </div>
       <form
-        className="flex shrink-0 gap-2 border-t p-3"
-        onSubmit={(formEvent) => {
-          formEvent.preventDefault();
+        className="border-t p-3"
+        onSubmit={(event) => {
+          event.preventDefault();
           send(input);
         }}
       >
-        <Input
-          value={input}
-          onChange={(changeEvent) => setInput(changeEvent.target.value)}
-          onFocus={() => {
-            if (needsKey) {
-              setShowApiKeyDialog(true);
-            }
-          }}
-          placeholder="Ask about your schedule…"
-          aria-label="Message the assistant"
-        />
-        <Button
-          type="submit"
-          size="icon"
-          disabled={isLoading || input.trim().length === 0}
-          aria-label="Send"
-        >
-          <SendIcon />
-        </Button>
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-1 rounded-xl border bg-muted/40 p-1.5 focus-within:ring-2 focus-within:ring-ring/50">
+          <Textarea
+            aria-label="Message the assistant"
+            placeholder="Ask about your schedule…"
+            value={input}
+            rows={1}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                send(input);
+              }
+            }}
+            disabled={isLoading}
+            className="max-h-28 min-h-16 min-w-0 basis-full resize-none border-0 px-1 shadow-none focus-visible:ring-0 dark:bg-transparent"
+          />
+          <Button
+            type="button"
+            size="icon-sm"
+            variant="ghost"
+            aria-label="Set API key"
+            onClick={() => setShowApiKeyDialog(true)}
+          >
+            <KeyIcon className="text-muted-foreground" />
+          </Button>
+          <Button
+            type="submit"
+            size="icon-sm"
+            disabled={!input.trim() || isLoading}
+            aria-label="Send prompt"
+          >
+            {isLoading ? <Spinner className="size-4" /> : <ArrowUpIcon />}
+          </Button>
+        </div>
       </form>
       <ApiKeyDialog open={showApiKeyDialog} onOpenChange={setShowApiKeyDialog} />
-    </div>
+    </aside>
   );
 };

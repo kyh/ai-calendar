@@ -98,9 +98,11 @@ const combine = (date: Date, time: string): Date => {
 const EventForm = ({
   state,
   onClose,
+  onAsk,
 }: {
   state: Exclude<EventDialogState, { mode: "closed" }>;
   onClose: () => void;
+  onAsk: () => void;
 }) => {
   const [values, setValues] = useState<FormValues>(() => initialValues(state));
   const [error, setError] = useState<string | undefined>();
@@ -321,6 +323,7 @@ const EventForm = ({
             type="button"
             onClick={() => {
               useEventStore.setState({ target: state.event.id });
+              onAsk();
               onClose();
             }}
           >
@@ -359,9 +362,10 @@ const EventForm = ({
 interface EventDialogProps {
   state: EventDialogState;
   onClose: () => void;
+  onAsk: () => void;
 }
 
-export const EventDialog = ({ state, onClose }: EventDialogProps) => (
+export const EventDialog = ({ state, onClose, onAsk }: EventDialogProps) => (
   <Dialog
     open={state.mode !== "closed"}
     onOpenChange={(open) => {
@@ -372,7 +376,7 @@ export const EventDialog = ({ state, onClose }: EventDialogProps) => (
   >
     {state.mode !== "closed" && (
       <DialogContent className="max-h-[calc(100dvh-2rem)] gap-2 overflow-y-auto sm:max-w-lg">
-        <EventForm state={state} onClose={onClose} />
+        <EventForm onAsk={onAsk} state={state} onClose={onClose} />
       </DialogContent>
     )}
   </Dialog>
