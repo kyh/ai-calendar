@@ -57,7 +57,7 @@ export const MonthView = ({ events, focusDate, onDayClick, onEventClick }: Month
               <span
                 className={cn(
                   "pointer-events-none relative flex size-6 shrink-0 items-center justify-center rounded-full text-xs",
-                  isToday(day) && "bg-[var(--agent-ink)] font-semibold text-primary-foreground",
+                  isToday(day) && "bg-agent font-semibold text-primary-foreground",
                   !isToday(day) && !isSameMonth(day, focusDate) && "text-muted-foreground",
                 )}
               >

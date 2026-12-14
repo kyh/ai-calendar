@@ -33,7 +33,7 @@ export const CalendarHeader = ({
 }: CalendarHeaderProps) => (
   <header className="flex flex-wrap shrink-0 items-center gap-2 border-b px-3 py-2">
     <h1 className="mr-2 flex items-center gap-2 text-sm font-semibold tracking-tight">
-      <CalendarDays className="size-5 text-[var(--agent-ink)]" />
+      <CalendarDays className="size-5 text-agent" />
       Calendar
     </h1>
     <Button variant="outline" size="sm" onClick={onToday}>
