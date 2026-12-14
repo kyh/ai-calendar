@@ -11,6 +11,6 @@ export default defineTool({
   outputSchema: deleteEventPayloadSchema,
   toModelOutput: (output) => ({
     type: "text",
-    value: `Successfully deleted event ${output.id}.`,
+    value: `Requested deletion for review of event ${output.id}.`,
   }),
 });

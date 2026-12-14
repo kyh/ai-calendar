@@ -4,6 +4,7 @@ import { useState } from "react";
 import { format, parseISO, set } from "date-fns";
 import { CalendarIcon, Trash2Icon } from "lucide-react";
 
+import { EventAssist } from "./event-assist";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -33,7 +34,7 @@ import { useEventStore } from "@/lib/event-store";
 
 export type EventDialogState =
   | { mode: "closed" }
-  | { mode: "create"; start: Date; allDay: boolean }
+  | { mode: "create"; start: Date; allDay: boolean; draft?: CalendarEventInput }
   | { mode: "edit"; event: CalendarEvent };
 
 interface FormValues {
@@ -47,20 +48,26 @@ interface FormValues {
   description: string;
 }
 
+const eventValues = (event: CalendarEventInput): FormValues => {
+  const start = parseISO(event.start);
+  const end = parseISO(event.end);
+  return {
+    allDay: event.allDay,
+    color: event.color ?? "default",
+    description: event.description ?? "",
+    endDate: end,
+    endTime: format(end, "HH:mm"),
+    startDate: start,
+    startTime: format(start, "HH:mm"),
+    title: event.title,
+  };
+};
 const initialValues = (state: Exclude<EventDialogState, { mode: "closed" }>): FormValues => {
   if (state.mode === "edit") {
-    const start = parseISO(state.event.start);
-    const end = parseISO(state.event.end);
-    return {
-      allDay: state.event.allDay,
-      color: state.event.color ?? "default",
-      description: state.event.description ?? "",
-      endDate: end,
-      endTime: format(end, "HH:mm"),
-      startDate: start,
-      startTime: format(start, "HH:mm"),
-      title: state.event.title,
-    };
+    return eventValues(state.event);
+  }
+  if (state.draft) {
+    return eventValues(state.draft);
   }
   const { start } = state;
   const end = new Date(start.getTime() + 60 * 60 * 1000);
@@ -101,6 +108,21 @@ const EventForm = ({
   const updateEvent = useEventStore((store) => store.updateEvent);
   const deleteEvent = useEventStore((store) => store.deleteEvent);
 
+  const start = values.allDay
+    ? set(values.startDate, { hours: 0, milliseconds: 0, minutes: 0, seconds: 0 })
+    : combine(values.startDate, values.startTime);
+  const end = values.allDay
+    ? set(values.endDate, { hours: 23, milliseconds: 0, minutes: 59, seconds: 59 })
+    : combine(values.endDate, values.endTime);
+  const draft = {
+    allDay: values.allDay,
+    color: values.color,
+    description: values.description,
+    title: values.title,
+    start: toLocalIso(start),
+    end: toLocalIso(end),
+  };
+  const [beforeSuggestion, setBeforeSuggestion] = useState<FormValues | null>(null);
   const submit = (formEvent: React.FormEvent) => {
     formEvent.preventDefault();
     const title = values.title.trim();
@@ -108,18 +130,16 @@ const EventForm = ({
       setError("Title is required.");
       return;
     }
-    const start = values.allDay
-      ? set(values.startDate, { hours: 0, milliseconds: 0, minutes: 0, seconds: 0 })
-      : combine(values.startDate, values.startTime);
-    const end = values.allDay
-      ? set(values.endDate, { hours: 23, milliseconds: 0, minutes: 59, seconds: 59 })
-      : combine(values.endDate, values.endTime);
     if (end < start) {
       setError("End must be after start.");
       return;
     }
     const description = values.description.trim();
     if (state.mode === "edit") {
+      if (!useEventStore.getState().events.includes(state.event)) {
+        setError("This event changed. Reopen it to review the latest details.");
+        return;
+      }
       // Always include description + color so clears (empty / "default") apply
       // — the store folds the patch over the event, so omitting a field keeps
       // the old value instead of removing it.
@@ -190,7 +210,7 @@ const EventForm = ({
   );
 
   return (
-    <form onSubmit={submit}>
+    <>
       <DialogHeader>
         <DialogTitle>{state.mode === "edit" ? "Edit event" : "New event"}</DialogTitle>
         <DialogDescription>
@@ -199,95 +219,140 @@ const EventForm = ({
             : "Add an event to your calendar."}
         </DialogDescription>
       </DialogHeader>
-      <FieldGroup className="my-6">
-        <Field>
-          <FieldLabel htmlFor="event-title">Title</FieldLabel>
-          <Input
-            id="event-title"
-            autoFocus
-            placeholder="Lunch with Sam"
-            value={values.title}
-            onChange={(changeEvent) =>
-              setValues((previous) => ({
-                ...previous,
-                title: changeEvent.target.value,
-              }))
-            }
-          />
-        </Field>
-        <Field orientation="horizontal">
-          <FieldLabel htmlFor="event-all-day">All day</FieldLabel>
-          <Switch
-            id="event-all-day"
-            checked={values.allDay}
-            onCheckedChange={(checked) =>
-              setValues((previous) => ({ ...previous, allDay: checked }))
-            }
-          />
-        </Field>
-        {dateField("Start", "startDate", "startTime")}
-        {dateField("End", "endDate", "endTime")}
-        <Field>
-          <FieldLabel>Color</FieldLabel>
-          <Select
-            value={values.color}
-            onValueChange={(value) => {
-              const parsed = eventColorSchema.safeParse(value);
-              if (parsed.success) {
-                setValues((previous) => ({ ...previous, color: parsed.data }));
-              }
-            }}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {eventColors.map((color) => (
-                <SelectItem key={color} value={color}>
-                  <span className="capitalize">{color}</span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="event-description">Description</FieldLabel>
-          <Textarea
-            id="event-description"
-            placeholder="Optional notes"
-            rows={2}
-            value={values.description}
-            onChange={(changeEvent) =>
-              setValues((previous) => ({
-                ...previous,
-                description: changeEvent.target.value,
-              }))
-            }
-          />
-        </Field>
-        {error !== undefined && <FieldError>{error}</FieldError>}
-      </FieldGroup>
-      <DialogFooter>
-        {state.mode === "edit" && (
+      <EventAssist
+        draft={draft}
+        id={state.mode === "edit" ? state.event.id : null}
+        onSuggest={(suggestion) => {
+          setBeforeSuggestion(values);
+          setValues(eventValues(suggestion));
+          setError(undefined);
+        }}
+      />
+      {beforeSuggestion && (
+        <div className="flex items-center justify-between rounded-lg bg-blue-500/10 px-3 py-1 text-xs">
+          Review changes before saving
           <Button
             type="button"
-            variant="destructive"
-            className="mr-auto"
+            size="sm"
+            variant="ghost"
             onClick={() => {
-              deleteEvent(state.event.id);
+              setValues(beforeSuggestion);
+              setBeforeSuggestion(null);
+            }}
+          >
+            Undo
+          </Button>
+        </div>
+      )}
+      <form onSubmit={submit}>
+        <FieldGroup className="my-4 gap-4">
+          <Field>
+            <FieldLabel htmlFor="event-title">Title</FieldLabel>
+            <Input
+              id="event-title"
+              autoFocus
+              placeholder="Lunch with Sam"
+              value={values.title}
+              onChange={(changeEvent) =>
+                setValues((previous) => ({
+                  ...previous,
+                  title: changeEvent.target.value,
+                }))
+              }
+            />
+          </Field>
+          <Field orientation="horizontal">
+            <FieldLabel htmlFor="event-all-day">All day</FieldLabel>
+            <Switch
+              id="event-all-day"
+              checked={values.allDay}
+              onCheckedChange={(checked) =>
+                setValues((previous) => ({ ...previous, allDay: checked }))
+              }
+            />
+          </Field>
+          {dateField("Start", "startDate", "startTime")}
+          {dateField("End", "endDate", "endTime")}
+          <Field>
+            <FieldLabel>Color</FieldLabel>
+            <Select
+              value={values.color}
+              onValueChange={(value) => {
+                const parsed = eventColorSchema.safeParse(value);
+                if (parsed.success) {
+                  setValues((previous) => ({ ...previous, color: parsed.data }));
+                }
+              }}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {eventColors.map((color) => (
+                  <SelectItem key={color} value={color}>
+                    <span className="capitalize">{color}</span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="event-description">Description</FieldLabel>
+            <Textarea
+              id="event-description"
+              placeholder="Optional notes"
+              rows={2}
+              value={values.description}
+              onChange={(changeEvent) =>
+                setValues((previous) => ({
+                  ...previous,
+                  description: changeEvent.target.value,
+                }))
+              }
+            />
+          </Field>
+          {error !== undefined && <FieldError>{error}</FieldError>}
+        </FieldGroup>
+        {state.mode === "edit" && (
+          <Button
+            className="mb-3 w-full"
+            variant="secondary"
+            disabled={JSON.stringify(values) !== JSON.stringify(initialValues(state))}
+            type="button"
+            onClick={() => {
+              useEventStore.setState({ target: state.event.id });
               onClose();
             }}
           >
-            <Trash2Icon />
-            Delete
+            Ask AI about this event
           </Button>
         )}
-        <Button type="button" variant="outline" onClick={onClose}>
-          Cancel
-        </Button>
-        <Button type="submit">{state.mode === "edit" ? "Save" : "Create"}</Button>
-      </DialogFooter>
-    </form>
+        <DialogFooter>
+          {state.mode === "edit" && (
+            <Button
+              type="button"
+              variant="destructive"
+              className="mr-auto"
+              onClick={() => {
+                if (!useEventStore.getState().events.includes(state.event)) {
+                  setError("This event changed. Reopen it before deleting.");
+                  return;
+                }
+                deleteEvent(state.event.id);
+                onClose();
+              }}
+            >
+              <Trash2Icon />
+              Delete
+            </Button>
+          )}
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit">{state.mode === "edit" ? "Save" : "Create"}</Button>
+        </DialogFooter>
+      </form>
+    </>
   );
 };
 
@@ -306,7 +371,7 @@ export const EventDialog = ({ state, onClose }: EventDialogProps) => (
     }}
   >
     {state.mode !== "closed" && (
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] gap-2 overflow-y-auto sm:max-w-lg">
         <EventForm state={state} onClose={onClose} />
       </DialogContent>
     )}

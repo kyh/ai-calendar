@@ -4,6 +4,10 @@ AI-native calendar — manage your schedule in natural language. A forkable Next
 
 ![AI Calendar](public/og.jpg)
 
+## Try it in the workspace
+
+Choose an event and click **Ask AI about this event**. Use **Add agenda** or **Find a gap**, or type a request. The calendar includes its visible week or month in each request. Try “Show next week and find a free morning.”
+
 ## Features
 
 - **Talk to your calendar** — "Lunch with Sam tomorrow at noon", "Move my 3pm to Thursday", "What does next week look like?" The assistant creates, updates, and deletes events; answers come straight from your schedule.
@@ -44,7 +48,7 @@ src/components/calendar/ # app shell, header, month view, week view, event dialo
 src/lib/event-store.ts   # zustand + localStorage persist
 ```
 
-The streaming contract: the client sends the schedule snapshot as eve `clientContext` on every turn (`send({ message, clientContext })`); each tool returns a structured payload the chat panel receives as an `action.result` stream event, zod-parses against `assistant-schemas.ts`, and applies to the zustand store — so AI edits appear on the calendar in real time.
+Each turn includes the current workspace in `clientContext`. Eve 1.x sends `call.requested` and `call.settled` separately. The adapter in `src/lib/tool-stream.ts` matches them by call ID. The client validates completed outputs with Zod before updating app state. The new workspace commands (`show_calendar`) share schemas in `src/lib/workspace-action.ts`.
 
 ## Notes
 

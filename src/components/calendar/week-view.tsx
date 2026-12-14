@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { format, isToday, set } from "date-fns";
 
 import { eventColorClass } from "@/components/calendar/event-styles";
@@ -10,6 +10,20 @@ import { cn } from "cn";
 
 const HOUR_HEIGHT_PX = 48;
 
+const CurrentTime = () => {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-x-0 z-10 h-px bg-rose-500 before:absolute before:-top-[3px] before:-left-[3px] before:size-[7px] before:rounded-full before:bg-rose-500"
+      style={{ top: (now.getHours() + now.getMinutes() / 60) * HOUR_HEIGHT_PX }}
+    />
+  );
+};
 interface WeekViewProps {
   events: readonly CalendarEvent[];
   focusDate: Date;
@@ -26,7 +40,7 @@ export const WeekView = ({ events, focusDate, onSlotClick, onEventClick }: WeekV
     gridRef.current?.scrollTo({ top: 7.5 * HOUR_HEIGHT_PX });
   }, []);
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div className="flex h-full min-w-[52rem] flex-col overflow-hidden">
       {/* Day headings + all-day row */}
       <div className="grid shrink-0 grid-cols-[3.5rem_repeat(7,1fr)] border-b">
         <div />
@@ -55,6 +69,7 @@ export const WeekView = ({ events, focusDate, onSlotClick, onEventClick }: WeekV
                 <button
                   key={event.id}
                   type="button"
+                  title={event.title}
                   onClick={() => onEventClick(event)}
                   className={cn(
                     "w-full truncate rounded-sm border-l-2 px-1.5 py-0.5 text-left text-xs",
@@ -113,10 +128,12 @@ export const WeekView = ({ events, focusDate, onSlotClick, onEventClick }: WeekV
                     }}
                   />
                 ))}
+                {isToday(day) && <CurrentTime />}
                 {positioned.map(({ event, startMinutes, durationMinutes, lane, laneCount }) => (
                   <button
                     key={event.id}
                     type="button"
+                    title={event.title}
                     onClick={() => onEventClick(event)}
                     className={cn(
                       "absolute overflow-hidden rounded-md border-l-2 px-1.5 py-0.5 text-left text-xs",
