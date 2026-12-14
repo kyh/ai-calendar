@@ -58,7 +58,6 @@ export const CalendarApp = () => {
   // Only a deliberate navigation is stored; "today" stays derived.
   const [focusOverride, setFocusOverride] = useState<Date | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
-  const [surface, setSurface] = useState<HTMLDivElement | null>(null);
   const [dialogState, setDialogState] = useState<EventDialogState>({
     mode: "closed",
   });
@@ -90,7 +89,6 @@ export const CalendarApp = () => {
         onToday={() => setFocusOverride(null)}
         onToggleChat={() => setChatOpen((open) => !open)}
       />
-      <div ref={setSurface} />
       <div className="flex min-h-0 flex-1">
         <main className="min-w-0 flex-1 overflow-auto">
           {!hasHydrated || focusDate === null ? (
@@ -107,40 +105,40 @@ export const CalendarApp = () => {
             />
           )}
         </main>
-        <aside
-          hidden={!chatOpen}
-          className="w-80 shrink-0 border-l max-md:absolute max-md:inset-x-0 max-md:bottom-0 max-md:z-30 max-md:h-[65dvh] max-md:w-full max-md:bg-background"
-        >
-          <ChatPanel
-            surface={surface}
-            view={view}
-            focusDate={focusDate}
-            controls={{
-              today: () => setFocusOverride(null),
-              open: (event) =>
-                setDialogState((current) =>
-                  current.mode === "closed" ? { mode: "edit", event } : current,
-                ),
-              draft: (event) =>
-                setDialogState((current) =>
-                  current.mode === "closed"
-                    ? {
-                        mode: "create",
-                        start: new Date(event.start),
-                        allDay: event.allDay,
-                        draft: event,
-                      }
-                    : current,
-                ),
-              navigate: (date, mode) => {
-                setFocusOverride(date);
-                setView(mode);
-              },
-            }}
-          />
-        </aside>
+        <ChatPanel
+          open={chatOpen}
+          onOpenChange={setChatOpen}
+          view={view}
+          focusDate={focusDate}
+          controls={{
+            today: () => setFocusOverride(null),
+            open: (event) =>
+              setDialogState((current) =>
+                current.mode === "closed" ? { mode: "edit", event } : current,
+              ),
+            draft: (event) =>
+              setDialogState((current) =>
+                current.mode === "closed"
+                  ? {
+                      mode: "create",
+                      start: new Date(event.start),
+                      allDay: event.allDay,
+                      draft: event,
+                    }
+                  : current,
+              ),
+            navigate: (date, mode) => {
+              setFocusOverride(date);
+              setView(mode);
+            },
+          }}
+        />
       </div>
-      <EventDialog state={dialogState} onClose={() => setDialogState({ mode: "closed" })} />
+      <EventDialog
+        onAsk={() => setChatOpen(true)}
+        state={dialogState}
+        onClose={() => setDialogState({ mode: "closed" })}
+      />
     </div>
   );
 };

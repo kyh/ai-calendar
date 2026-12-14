@@ -1,6 +1,7 @@
 "use client";
 
-import { CalendarDays, ChevronLeftIcon, ChevronRightIcon, MessageSquareIcon } from "lucide-react";
+import Image from "next/image";
+import { ChevronLeftIcon, ChevronRightIcon, SparklesIcon } from "lucide-react";
 
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -33,22 +34,24 @@ export const CalendarHeader = ({
 }: CalendarHeaderProps) => (
   <header className="flex flex-wrap shrink-0 items-center gap-2 border-b px-3 py-2">
     <h1 className="mr-2 flex items-center gap-2 text-sm font-semibold tracking-tight">
-      <CalendarDays className="size-5 text-agent" />
-      Calendar
+      <Image src="/favicon/favicon.svg" alt="" width={24} height={24} unoptimized />
+      AI Calendar
     </h1>
-    <Button variant="outline" size="sm" onClick={onToday}>
-      Today
-    </Button>
-    <Button variant="ghost" size="icon-sm" aria-label="Previous" onClick={onPrev}>
-      <ChevronLeftIcon />
-    </Button>
-    <Button variant="ghost" size="icon-sm" aria-label="Next" onClick={onNext}>
-      <ChevronRightIcon />
-    </Button>
-    <span className="ml-1 text-base font-semibold tracking-tight max-sm:order-last max-sm:w-full">
-      {focusDate === null ? null : formatRangeLabel(focusDate, view)}
-    </span>
-    <div className="ml-auto flex items-center gap-2">
+    <div className="flex items-center gap-1 max-md:order-last max-md:w-full">
+      <Button variant="outline" size="sm" onClick={onToday}>
+        Today
+      </Button>
+      <Button variant="ghost" size="icon-sm" aria-label="Previous" onClick={onPrev}>
+        <ChevronLeftIcon />
+      </Button>
+      <Button variant="ghost" size="icon-sm" aria-label="Next" onClick={onNext}>
+        <ChevronRightIcon />
+      </Button>
+      <span className="ml-1 text-sm font-medium">
+        {focusDate === null ? null : formatRangeLabel(focusDate, view)}
+      </span>
+    </div>
+    <div className="ml-auto flex items-center gap-1">
       <div className="flex rounded-md border p-0.5">
         {(["month", "week"] satisfies CalendarView[]).map((candidate) => (
           <button
@@ -56,7 +59,7 @@ export const CalendarHeader = ({
             type="button"
             onClick={() => onViewChange(candidate)}
             className={cn(
-              "rounded-sm px-2.5 py-1 text-xs font-medium capitalize transition-colors",
+              "rounded-sm px-1.5 sm:px-2.5 py-1 text-xs font-medium capitalize transition-colors",
               view === candidate
                 ? "bg-muted text-foreground"
                 : "text-muted-foreground hover:text-foreground",
@@ -69,11 +72,13 @@ export const CalendarHeader = ({
       <ThemeToggle />
       <Button
         variant={chatOpen ? "secondary" : "ghost"}
-        size="icon-sm"
+        size="sm"
         aria-label="Toggle assistant"
+        aria-expanded={chatOpen}
         onClick={onToggleChat}
       >
-        <MessageSquareIcon />
+        <SparklesIcon />
+        <span className="hidden lg:inline">Assistant</span>
       </Button>
     </div>
   </header>
